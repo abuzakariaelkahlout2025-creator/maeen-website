@@ -395,10 +395,11 @@ function PublicWebsite() {
             />
 
             <ContactCard
-              icon={ContactIcons.phone}
-              title="الهاتف"
-              value={CONTACT_INFO.phone.display}
-              href={CONTACT_INFO.phone.tel}
+            icon={ContactIcons.telegram}
+            title="مجموعة تيليجرام"
+            value="انضم إلى مجموعة جمعية مَعين"
+            href="https://t.me/Maeen_2027"
+            external
             />
 
             <ContactCard
