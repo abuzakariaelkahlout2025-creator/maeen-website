@@ -23,16 +23,16 @@ const CONTACT_INFO = {
     tel: '',
   },
   email: {
-    display: 'يُضاف لاحقاً',
-    mailto: '',
+    display: 'maeenagheth2027@gmail.com',
+    mailto: 'mailto:maeenagheth2027@gmail.com',
   },
   facebook: {
     display: 'صفحة فيسبوك الرسمية',
-    link: '',
+    link: 'https://www.facebook.com/share/1BTHZUiwWF/',
   },
   instagram: {
     display: 'حساب إنستغرام الرسمي',
-    link: '',
+    link: 'https://www.instagram.com/maeen.n2027?avpt=MjB3bnM2YjExeTk1',
   },
   location: {
     display: 'قطاع غزة - فلسطين',
@@ -109,6 +109,111 @@ function ContactCard({ icon, title, value, href, external = false }) {
   )
 }
 
+// أدوات عرض المرفقات
+function getDrivePreviewUrl(rawUrl) {
+  try {
+    const url = new URL(rawUrl)
+    const isDrive = url.hostname.includes('drive.google.com')
+    const isDocs = url.hostname.includes('docs.google.com')
+    if (!isDrive && !isDocs) return null
+
+    let fileId = url.searchParams.get('id')
+    const pathMatch = url.pathname.match(/\/d\/([^/]+)/)
+    if (!fileId && pathMatch) fileId = pathMatch[1]
+    if (!fileId) return null
+
+    if (isDocs) {
+      const docType = url.pathname.split('/').filter(Boolean)[0]
+      if (['document', 'spreadsheets', 'presentation', 'drawings'].includes(docType)) {
+        return `https://docs.google.com/${docType}/d/${fileId}/preview`
+      }
+    }
+
+    return `https://drive.google.com/file/d/${fileId}/preview`
+  } catch {
+    return null
+  }
+}
+
+function getAttachmentType(rawUrl) {
+  const cleanUrl = String(rawUrl || '').split('?')[0].split('#')[0].toLowerCase()
+  if (/\.(jpg|jpeg|png|gif|webp|bmp|svg)$/.test(cleanUrl)) return 'image'
+  if (/\.(mp4|webm|ogg|mov|m4v)$/.test(cleanUrl)) return 'video'
+  if (/\.(mp3|wav|m4a|aac|flac)$/.test(cleanUrl)) return 'audio'
+  if (/\.pdf$/.test(cleanUrl)) return 'pdf'
+  return 'file'
+}
+
+function getInitiativeAttachments(initiative) {
+  const saved = Array.isArray(initiative.attachments) ? initiative.attachments : []
+  const items = saved
+    .map((item) => typeof item === 'string' ? { url: item } : item)
+    .filter((item) => item && item.url)
+  if (initiative.image_url && !items.some((item) => item.url === initiative.image_url)) {
+    items.unshift({ url: initiative.image_url, name: 'صورة المبادرة' })
+  }
+  return items
+}
+
+function MediaAttachment({ attachment, title }) {
+  const url = attachment.url
+  const drivePreview = getDrivePreviewUrl(url)
+  const type = drivePreview ? 'drive' : getAttachmentType(url)
+  const name = attachment.name || title || 'المرفق'
+
+  if (type === 'image') {
+    return (
+      <a href={url} target="_blank" rel="noopener noreferrer" className="initiative-media-link">
+        <img src={url} alt={name} className="published-initiative-image" style={{ width: '100%', height: 'auto', objectFit: 'cover', borderRadius: '12px' }} loading="lazy" />
+      </a>
+    )
+  }
+
+  if (type === 'video') {
+    return (
+      <video className="initiative-video" style={{ width: '100%', maxHeight: '360px', borderRadius: '12px', background: '#000' }} controls preload="metadata">
+        <source src={url} />
+        متصفحك لا يدعم تشغيل الفيديو.
+      </video>
+    )
+  }
+
+  if (type === 'audio') {
+    return <audio className="initiative-audio" style={{ width: '100%' }} controls preload="metadata"><source src={url} />متصفحك لا يدعم تشغيل الصوت.</audio>
+  }
+
+  if (type === 'pdf') {
+    return (
+      <div className="initiative-document" style={{ width: '100%' }}>
+        <iframe src={url} title={name} loading="lazy" style={{ width: '100%', minHeight: '320px', border: 0, borderRadius: '12px' }} />
+        <a href={url} target="_blank" rel="noopener noreferrer">فتح ملف PDF</a>
+      </div>
+    )
+  }
+
+  if (type === 'drive') {
+    return (
+      <div className="initiative-document initiative-drive-preview" style={{ width: '100%' }}>
+        <iframe
+          style={{ width: '100%', minHeight: '320px', border: 0, borderRadius: '12px' }}
+          src={drivePreview}
+          title={name}
+          loading="lazy"
+          allow="autoplay"
+          allowFullScreen
+        />
+        <a href={url} target="_blank" rel="noopener noreferrer">فتح المرفق في Google Drive</a>
+      </div>
+    )
+  }
+
+  return (
+    <a className="initiative-file-link" style={{ display: 'block', padding: '12px', margin: '8px 0', borderRadius: '10px', background: '#f3f4f6', color: '#166534', textDecoration: 'none' }} href={url} target="_blank" rel="noopener noreferrer">
+      📎 {name} — فتح أو تنزيل الملف
+    </a>
+  )
+}
+
 // الموقع العام
 function PublicWebsite() {
   const [initiatives, setInitiatives] = useState([])
@@ -119,7 +224,7 @@ function PublicWebsite() {
     async function loadPublishedInitiatives() {
       const { data, error } = await supabase
         .from('initiatives')
-        .select('id, title, description, image_url')
+        .select('id, title, description, image_url, attachments')
         .eq('status', 'published')
         .order('created_at', { ascending: false })
 
@@ -237,13 +342,15 @@ function PublicWebsite() {
               <div className="initiative-grid">
                 {initiatives.map((initiative) => (
                   <article className="initiative-card" key={initiative.id}>
-                    {initiative.image_url && (
-                      <img
-                        src={initiative.image_url}
-                        alt={initiative.title}
-                        className="published-initiative-image"
-                      />
-                    )}
+                    <div className="initiative-attachments" style={{ display: 'grid', gap: '12px', marginBottom: '12px' }}>
+                      {getInitiativeAttachments(initiative).map((attachment, index) => (
+                        <MediaAttachment
+                          key={`${initiative.id}-attachment-${index}`}
+                          attachment={attachment}
+                          title={initiative.title}
+                        />
+                      ))}
+                    </div>
 
                     <h3>{initiative.title}</h3>
                     <p>{initiative.description}</p>
@@ -407,6 +514,7 @@ function App() {
     title: '',
     description: '',
     image_url: '',
+    attachments: '',
     status: 'draft',
   })
 
@@ -507,6 +615,7 @@ function App() {
       title: '',
       description: '',
       image_url: '',
+      attachments: '',
       status: 'draft',
     })
 
@@ -530,7 +639,12 @@ function App() {
     const initiativeData = {
       title: form.title.trim(),
       description: form.description.trim(),
-      image_url: form.image_url.trim() || null,
+      image_url: null,
+      attachments: form.attachments
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .map((url) => ({ url })),
       status: form.status,
       updated_at: new Date().toISOString(),
     }
@@ -575,6 +689,7 @@ function App() {
       title: initiative.title || '',
       description: initiative.description || '',
       image_url: initiative.image_url || '',
+      attachments: getInitiativeAttachments(initiative).map((item) => item.url).join('\n'),
       status: initiative.status || 'draft',
     })
 
@@ -724,16 +839,21 @@ function App() {
               rows="5"
             />
 
-            <label>رابط صورة المبادرة</label>
+            <label>روابط المرفقات (رابط واحد في كل سطر)</label>
 
-            <input
-              type="url"
-              value={form.image_url}
+            <textarea
+              value={form.attachments}
               onChange={(e) =>
-                setForm({ ...form, image_url: e.target.value })
+                setForm({ ...form, attachments: e.target.value })
               }
-              placeholder="https://example.com/image.jpg"
+              placeholder={'ألصق روابط الصور أو الفيديوهات أو ملفات PDF وGoogle Drive...\nيمكن إضافة أكثر من رابط، كل رابط في سطر مستقل.'}
+              rows="4"
+              dir="ltr"
             />
+
+            <small className="attachment-help">
+              تأكد من ضبط مشاركة ملفات Google Drive على «أي شخص لديه الرابط — مشاهد».
+            </small>
 
             <label>حالة المبادرة</label>
 
@@ -752,17 +872,16 @@ function App() {
               </option>
             </select>
 
-            {form.image_url && (
+            {form.attachments.trim() && (
               <div className="image-preview">
-                <p>معاينة الصورة:</p>
-
-                <img
-                  src={form.image_url}
-                  alt="معاينة المبادرة"
-                  onError={(e) => {
-                    e.currentTarget.style.display = 'none'
-                  }}
-                />
+                <p>المرفقات التي ستُضاف:</p>
+                <ul>
+                  {form.attachments.split(/\r?\n/).map((url) => url.trim()).filter(Boolean).map((url, index) => (
+                    <li key={`attachment-preview-${index}`} dir="ltr">
+                      {url}
+                    </li>
+                  ))}
+                </ul>
               </div>
             )}
 
@@ -837,13 +956,15 @@ function App() {
                   key={initiative.id}
                 >
 
-                  {initiative.image_url && (
-                    <img
-                      src={initiative.image_url}
-                      alt={initiative.title}
-                      className="admin-initiative-image"
-                    />
-                  )}
+                  <div className="initiative-attachments admin-initiative-attachments" style={{ display: 'grid', gap: '12px', marginBottom: '12px' }}>
+                    {getInitiativeAttachments(initiative).map((attachment, index) => (
+                      <MediaAttachment
+                        key={`${initiative.id}-admin-attachment-${index}`}
+                        attachment={attachment}
+                        title={initiative.title}
+                      />
+                    ))}
+                  </div>
 
                   <div className="admin-initiative-info">
 
